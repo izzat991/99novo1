@@ -1,11 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 
 type Location = { latitude: number; longitude: number }
-type View = { latitude: number; longitude: number; zoom: number }
 type DriverMapProps = { location: Location; onReady: () => void }
 
 const tileSize = 256
@@ -173,18 +172,18 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRef = useRef<Marker | null>(null)
-  const [useRasterMap, setUseRasterMap] = useState(false)
   const reportReady = onReady
 
   useEffect(() => {
-    if (useRasterMap || !containerRef.current) return
+    if (!containerRef.current) return
     const container = containerRef.current
     let disposed = false
-    const fallbackTimer = window.setTimeout(() => setUseRasterMap(true), 9000)
 
     async function initialize() {
       try {
-        const { Map, Marker } = await import("maplibre-gl")
+        const maplibre = await import("maplibre-gl")
+        maplibre.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString())
+        const { Map, Marker, AttributionControl } = maplibre
         if (disposed) return
 
         const map = new Map({
@@ -200,6 +199,7 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
         })
         mapRef.current = map
         map.touchZoomRotate.disableRotation()
+        map.addControl(new AttributionControl({ compact: true }), "top-right")
 
         const markerElement = document.createElement("div")
         markerElement.innerHTML = markerMarkup
@@ -209,19 +209,23 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
           .setLngLat([location.longitude, location.latitude])
           .addTo(map)
 
-        map.once("load", () => {
+        map.once("style.load", () => {
           addDemandLayers(map)
           updateVisibleDemand(map)
           map.on("moveend", () => updateVisibleDemand(map))
-          map.once("idle", () => {
-            if (disposed) return
-            window.clearTimeout(fallbackTimer)
+          let readyReported = false
+          const reportLoadedTiles = () => {
+            if (disposed || readyReported || !map.isStyleLoaded() || !map.areTilesLoaded()) return
+            readyReported = true
+            map.off("render", reportLoadedTiles)
             reportReady()
-          })
+          }
+          map.on("render", reportLoadedTiles)
+          map.once("idle", reportLoadedTiles)
         })
         map.setStyle(baseMapStyle)
-      } catch {
-        if (!disposed) setUseRasterMap(true)
+      } catch (error) {
+        console.error("Falha ao iniciar o mapa Positron", error)
       }
     }
 
@@ -229,30 +233,16 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
 
     return () => {
       disposed = true
-      window.clearTimeout(fallbackTimer)
       markerRef.current?.remove()
       mapRef.current?.remove()
       markerRef.current = null
       mapRef.current = null
     }
-  }, [useRasterMap])
+  }, [location.latitude, location.longitude, reportReady])
 
   return (
-    <div className="absolute inset-0 isolate overflow-hidden bg-white">
-      {useRasterMap ? (
-        <RasterDriverMap location={location} onReady={onReady} />
-      ) : (
-        <div
-          ref={containerRef}
-          aria-label="Mapa de Fortaleza"
-          className="h-full w-full"
-        />
-      )}
-      <div className="absolute right-2 top-16 rounded bg-white/90 px-1.5 py-0.5 text-right text-[10px] leading-snug text-gray-700">
-        {!useRasterMap && <><a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" · "}</>}
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
-        <span className="block">Zonas de demanda simuladas</span>
-      </div>
+    <div data-map-style="openfreemap-positron" className="absolute inset-0 isolate overflow-hidden bg-white">
+      <div ref={containerRef} aria-label="Mapa de Fortaleza" className="h-full w-full" />
     </div>
   )
 }
@@ -267,112 +257,3 @@ const unproject = (x: number, y: number, zoom: number): Location => {
   const scale = tileSize * 2 ** zoom
   return { longitude: x / scale * 360 - 180, latitude: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / scale))) * 180 / Math.PI }
 }
-
-function RasterDriverMap({ location, onReady }: DriverMapProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>())
-  const pinchDistanceRef = useRef<number | null>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  const [view, setView] = useState<View>({ ...location, zoom: 15 })
-
-  useEffect(() => {
-    if (!containerRef.current) return
-    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
-    observer.observe(containerRef.current)
-    return () => observer.disconnect()
-  }, [])
-
-  const geometry = useMemo(() => {
-    if (!size.width || !size.height) return null
-    const center = project(view, view.zoom)
-    const left = center.x - size.width / 2
-    const top = center.y - size.height / 2
-    const tiles: { x: number; y: number; left: number; top: number }[] = []
-    const limit = 2 ** view.zoom
-    for (let y = Math.floor(top / tileSize); y <= Math.floor((top + size.height) / tileSize); y++) {
-      if (y < 0 || y >= limit) continue
-      for (let x = Math.floor(left / tileSize); x <= Math.floor((left + size.width) / tileSize); x++) {
-        tiles.push({ x: ((x % limit) + limit) % limit, y, left: x * tileSize - left, top: y * tileSize - top })
-      }
-    }
-    const marker = project(location, view.zoom)
-    return {
-      tiles, left, top,
-      centerTileX: ((Math.floor(center.x / tileSize) % limit) + limit) % limit,
-      centerTileY: Math.floor(center.y / tileSize),
-      markerLeft: marker.x - left, markerTop: marker.y - top,
-    }
-  }, [view, size, location])
-
-  const left = geometry?.left
-  const top = geometry?.top
-  const zoom = view.zoom
-  const zones = useMemo(() => {
-    if (left === undefined || top === undefined || zoom < demandZoom + 1) return []
-    const scale = 2 ** (demandGridZoom - zoom)
-    return createDemandZones(left * scale, top * scale, (left + size.width) * scale, (top + size.height) * scale)
-  }, [left, top, zoom, size.width, size.height])
-
-  const zoomBy = (amount: number) => {
-    setView((current) => ({ ...current, zoom: clamp(current.zoom + amount, 3, 19) }))
-  }
-
-  return (
-    <div ref={containerRef} className="absolute inset-0 overflow-hidden bg-white touch-none"
-      onPointerDown={(event) => {
-        pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-        event.currentTarget.setPointerCapture(event.pointerId)
-        if (pointersRef.current.size === 2) pinchDistanceRef.current = null
-      }}
-      onPointerMove={(event) => {
-        const previous = pointersRef.current.get(event.pointerId)
-        if (!previous) return
-        pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-        if (pointersRef.current.size === 2) {
-          const [first, second] = [...pointersRef.current.values()]
-          const distance = Math.hypot(first.x - second.x, first.y - second.y)
-          if (pinchDistanceRef.current && distance / pinchDistanceRef.current > 1.35) { zoomBy(1); pinchDistanceRef.current = distance }
-          else if (pinchDistanceRef.current && distance / pinchDistanceRef.current < 0.74) { zoomBy(-1); pinchDistanceRef.current = distance }
-          else if (!pinchDistanceRef.current) pinchDistanceRef.current = distance
-          return
-        }
-        const dx = event.clientX - previous.x
-        const dy = event.clientY - previous.y
-        setView((current) => {
-          const center = project(current, current.zoom)
-          return { ...unproject(center.x - dx, center.y - dy, current.zoom), zoom: current.zoom }
-        })
-      }}
-      onPointerUp={(event) => { pointersRef.current.delete(event.pointerId); pinchDistanceRef.current = null }}
-      onPointerCancel={(event) => { pointersRef.current.delete(event.pointerId); pinchDistanceRef.current = null }}
-      onWheel={(event) => { event.preventDefault(); zoomBy(event.deltaY < 0 ? 1 : -1) }}
-      onDoubleClick={(event) => { event.preventDefault(); zoomBy(1) }}
-    >
-      {geometry?.tiles.map((tile) => <img key={`${view.zoom}-${tile.x}-${tile.y}`} src={`https://tile.openstreetmap.org/${view.zoom}/${tile.x}/${tile.y}.png`} alt="" draggable={false} onLoad={tile.x === geometry.centerTileX && tile.y === geometry.centerTileY ? onReady : undefined} className="pointer-events-none absolute h-64 w-64 select-none" style={{ left: tile.left, top: tile.top, filter: "saturate(0.55) brightness(1.12) contrast(0.92)" }} />)}
-      {geometry && zones.length > 0 && (
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full">
-          {zones.map(({ outline, center, color, multiplier }) => {
-            const points = outline.map(([longitude, latitude]) => {
-              const { x, y } = project({ longitude, latitude }, view.zoom)
-              return `${x - geometry.left},${y - geometry.top}`
-            }).join(" ")
-            const { x, y } = project({ longitude: center[0], latitude: center[1] }, view.zoom)
-            return (
-              <g key={center.join(",")}>
-                <polygon points={points} fill={color} fillOpacity={0.42} stroke="#e5a733" strokeOpacity={0.65} />
-                {multiplier && zoom >= demandLabelZoom + 1 && (
-                  <g transform={`translate(${x - geometry.left},${y - geometry.top})`}>
-                    <rect x={-22} y={-11} width={44} height={22} rx={11} fill="#fffaf0" stroke="#f2bb61" />
-                    <text y={4} textAnchor="middle" fill="#9a390c" fontSize={12} fontWeight={700}>{multiplier}</text>
-                  </g>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-      )}
-      {geometry && <div aria-label="R. Gen. Clarindo de Queiroz, 47 - Centro, Fortaleza" className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 drop-shadow-sm" style={{ left: geometry.markerLeft, top: geometry.markerTop }} dangerouslySetInnerHTML={{ __html: markerMarkup }} />}
-    </div>
-  )
-}
-
