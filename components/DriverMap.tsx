@@ -218,6 +218,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
     if (!containerRef.current) return
     const container = containerRef.current
     let disposed = false
+    let mapReadyFallback: number | null = null
 
     async function initialize() {
       try {
@@ -239,6 +240,9 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
           attributionControl: false,
         })
         mapRef.current = map
+        mapReadyFallback = window.setTimeout(() => {
+          if (!disposed) reportReady()
+        }, 12000)
         map.touchZoomRotate.disableRotation()
         map.addControl(new AttributionControl({ compact: true }), "top-right")
 
@@ -260,6 +264,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
           const reportLoadedTiles = () => {
             if (disposed || readyReported || !map.isStyleLoaded() || !map.areTilesLoaded()) return
             readyReported = true
+            if (mapReadyFallback !== null) window.clearTimeout(mapReadyFallback)
             map.off("render", reportLoadedTiles)
             reportReady()
           }
@@ -269,6 +274,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
         map.setStyle(baseMapStyle)
       } catch (error) {
         console.error("Falha ao iniciar o mapa Positron", error)
+        if (!disposed) reportReady()
       }
     }
 
@@ -276,6 +282,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
 
     return () => {
       disposed = true
+      if (mapReadyFallback !== null) window.clearTimeout(mapReadyFallback)
       markerRef.current?.remove()
       rideMarkersRef.current.forEach((marker) => marker.remove())
       rideMarkersRef.current = []

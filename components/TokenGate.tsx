@@ -28,6 +28,8 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
     const deviceId = getOrCreateDeviceId();
 
     const validate = async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = window.setTimeout(() => controller?.abort(), 10000);
       try {
         const res = await fetch(
           'https://serveapppedro.vercel.app/api/licenca',
@@ -40,6 +42,7 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
               token: savedToken,
               deviceId,
             }),
+            signal: controller?.signal,
           }
         );
 
@@ -66,6 +69,7 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
       } catch (err) {
         console.error('Erro ao validar sessão', err);
       } finally {
+        window.clearTimeout(timeoutId);
         setLoading(false);
       }
     };
@@ -125,8 +129,14 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
   };
 
   if (loading) {
-    // Retorna null para permitir que a splash screen do app seja exibida
-    return null;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#ffe323]">
+        <div className="text-center text-[#1a1a1a]">
+          <div className="text-[60px] font-black tracking-tight">99</div>
+          <div className="mt-2 text-base font-semibold">Carregando...</div>
+        </div>
+      </div>
+    );
   }
 
   if (authorized) {
