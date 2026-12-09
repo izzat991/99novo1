@@ -148,7 +148,13 @@ function addDemandLayers(map: MapLibreMap) {
   for (const multiplier of multiplierLabels) {
     context.clearRect(0, 0, canvas.width, canvas.height)
     context.beginPath()
-    context.roundRect(1, 1, 86, 42, 21)
+    context.moveTo(22, 1)
+    context.lineTo(66, 1)
+    context.quadraticCurveTo(87, 1, 87, 22)
+    context.quadraticCurveTo(87, 43, 66, 43)
+    context.lineTo(22, 43)
+    context.quadraticCurveTo(1, 43, 1, 22)
+    context.quadraticCurveTo(1, 1, 22, 1)
     context.fillStyle = "#fffaf0"
     context.fill()
     context.strokeStyle = "#f2bb61"
@@ -218,12 +224,13 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
     if (!containerRef.current) return
     const container = containerRef.current
     let disposed = false
-    let mapReadyFallback: number | null = null
+    const mapReadyFallback = window.setTimeout(() => {
+      if (!disposed) reportReady()
+    }, 12000)
 
     async function initialize() {
       try {
         const maplibre = await import("maplibre-gl")
-        maplibre.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString())
         const { Map, Marker, AttributionControl } = maplibre
         if (disposed) return
         maplibreRef.current = maplibre
@@ -240,9 +247,6 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
           attributionControl: false,
         })
         mapRef.current = map
-        mapReadyFallback = window.setTimeout(() => {
-          if (!disposed) reportReady()
-        }, 12000)
         map.touchZoomRotate.disableRotation()
         map.addControl(new AttributionControl({ compact: true }), "top-right")
 
@@ -264,7 +268,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
           const reportLoadedTiles = () => {
             if (disposed || readyReported || !map.isStyleLoaded() || !map.areTilesLoaded()) return
             readyReported = true
-            if (mapReadyFallback !== null) window.clearTimeout(mapReadyFallback)
+            window.clearTimeout(mapReadyFallback)
             map.off("render", reportLoadedTiles)
             reportReady()
           }
@@ -282,7 +286,7 @@ export function DriverMap({ location, onReady, ride, rideStage = "offered" }: Dr
 
     return () => {
       disposed = true
-      if (mapReadyFallback !== null) window.clearTimeout(mapReadyFallback)
+      window.clearTimeout(mapReadyFallback)
       markerRef.current?.remove()
       rideMarkersRef.current.forEach((marker) => marker.remove())
       rideMarkersRef.current = []
