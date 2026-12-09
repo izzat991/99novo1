@@ -6,9 +6,10 @@ import { getOrCreateDeviceId } from '@/lib/deviceId';
 type TokenGateProps = {
   appCode: 'IN' | 'UB' | 'IF' | '9P';
   children: React.ReactNode;
+  onAuthorized?: () => void;
 };
 
-export function TokenGate({ appCode, children }: TokenGateProps) {
+export function TokenGate({ appCode, children, onAuthorized }: TokenGateProps) {
   const [tokenInput, setTokenInput] = useState('');
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -68,6 +69,7 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
           }
 
           setAuthorized(true);
+          onAuthorized?.();
         }
       } catch (err) {
         console.error('Erro ao validar sessão', err);
@@ -78,7 +80,7 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
     };
 
     validate();
-  }, [appCode]);
+  }, [appCode, onAuthorized]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,6 +125,7 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
       }
 
       setAuthorized(true);
+      onAuthorized?.();
     } catch (err) {
       console.error(err);
       setError('Erro ao validar token.');

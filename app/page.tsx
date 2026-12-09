@@ -1,5 +1,5 @@
 "use client"
-/* eslint-disable @typescript-eslint/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-unused-vars, @next/next/no-img-element */
 import { useState, useEffect, useRef, useCallback } from "react"
 import { X, ChevronLeft, ChevronRight, Star, Check, Camera, Loader2, Settings, Phone, Mail, MapPin, Lock, FileText, Monitor, Target, RefreshCw, ChevronUp, BarChart3, Menu, UsersRound, Crosshair, Layers2, TriangleAlert, SlidersHorizontal, ClipboardCheck, ShieldCheck, Zap, Percent } from "lucide-react"
 import Image from "next/image"
@@ -31,6 +31,8 @@ const FIXED_MAP_LOCATION = {
   longitude: -38.560536,
   address: "Localização atual, Fortaleza - CE",
 }
+
+const PROFILE_CACHE_KEY = "driver_settings_9P"
 
 function MapControl({ label, icon }: { label: string; icon: React.ReactNode }) {
   return (
@@ -122,6 +124,7 @@ export default function HomePage() {
   const audioBufferRef = useRef<AudioBuffer | null>(null)
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null)
   const audioRequestRef = useRef(0)
+  const settingsUpdatedAtRef = useRef(0)
 
   const handleMapReady = useCallback(() => setMapReady(true), [])
 
@@ -219,27 +222,48 @@ export default function HomePage() {
     }
   }, [stopRideAudio])
 
-  // Fetch the shared profile after the device license is available.
-  useEffect(() => {
-    let active = true
-    const refresh = async () => {
-      const token = localStorage.getItem("access_token_9P")
-      if (!token) return
-      try {
-        const response = await fetch("/api/driver-settings", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, deviceId: getOrCreateDeviceId() }), cache: "no-store",
-        })
-        if (!response.ok) return
-        const data = await response.json()
-        if (active) { setProfile(data.profile); setVehicles(data.vehicles) }
-      } catch { /* Keep last verified settings while offline. */ }
-    }
-    void refresh()
-    const timer = window.setInterval(refresh, 15000)
-    window.addEventListener("focus", refresh)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh) }
+  const applySharedSettings = useCallback((data: { profile: UserProfile; vehicles: Vehicle[]; updated_at?: string }) => {
+    if (!data?.profile || typeof data.profile.name !== "string" || typeof data.profile.photo !== "string" || !Array.isArray(data.vehicles)) return
+    const updatedAt = data.updated_at ? Date.parse(data.updated_at) || 0 : 0
+    if (updatedAt < settingsUpdatedAtRef.current) return
+    settingsUpdatedAtRef.current = updatedAt
+    setProfile(data.profile)
+    setVehicles(data.vehicles)
+    try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(data)) } catch { /* Storage can be unavailable in private mode. */ }
   }, [])
+
+  const refreshSharedSettings = useCallback(async () => {
+    const token = localStorage.getItem("access_token_9P")
+    if (!token) return
+    try {
+      const response = await fetch("/api/driver-settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, deviceId: getOrCreateDeviceId() }), cache: "no-store",
+      })
+      if (!response.ok) return
+      applySharedSettings(await response.json())
+    } catch { /* Keep the last verified settings while offline. */ }
+  }, [applySharedSettings])
+
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem(PROFILE_CACHE_KEY)
+      if (cached && localStorage.getItem("access_token_9P")) applySharedSettings(JSON.parse(cached))
+    } catch { /* Ignore damaged or unavailable local storage. */ }
+    void refreshSharedSettings()
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshSharedSettings() }
+    const onFocus = () => { void refreshSharedSettings() }
+    const timer = window.setInterval(() => { void refreshSharedSettings() }, 15000)
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onFocus)
+    window.addEventListener("online", onFocus)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onFocus)
+      window.removeEventListener("online", onFocus)
+    }
+  }, [applySharedSettings, refreshSharedSettings])
 
   const saveSharedSettings = async (nextProfile: UserProfile, nextVehicles: Vehicle[]) => {
     const response = await fetch("/api/admin/settings", {
@@ -249,7 +273,7 @@ export default function HomePage() {
     if (response.status === 401) { window.location.href = "/admin98319"; return false }
     if (!response.ok) { window.alert("Não foi possível salvar os dados."); return false }
     const saved = await response.json()
-    setProfile(saved.profile); setVehicles(saved.vehicles)
+    applySharedSettings(saved)
     return true
   }
 
@@ -346,15 +370,34 @@ export default function HomePage() {
     }
   }
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.onloadend = () => {
-        const newProfile = { ...profile, photo: reader.result as string }
-        void saveSharedSettings(newProfile, vehicles)
-      }
-      reader.readAsDataURL(file)
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    const objectUrl = URL.createObjectURL(file)
+    try {
+      const image = new window.Image()
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve()
+        image.onerror = () => reject(new Error("Imagem inválida"))
+        image.src = objectUrl
+      })
+      const scale = Math.min(1, 720 / Math.max(image.naturalWidth, image.naturalHeight))
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+      const context = canvas.getContext("2d")
+      if (!context) throw new Error("Imagem inválida")
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      let photo = canvas.toDataURL("image/jpeg", 0.78)
+      if (photo.length > 500000) photo = canvas.toDataURL("image/jpeg", 0.55)
+      if (photo.length > 500000) throw new Error("Imagem muito grande")
+      await saveSharedSettings({ ...profile, photo }, vehicles)
+    } catch {
+      window.alert("Não foi possível preparar a foto. Escolha outra imagem.")
+    } finally {
+      URL.revokeObjectURL(objectUrl)
+      input.value = ""
     }
   }
 
@@ -455,7 +498,7 @@ export default function HomePage() {
   const routeLabel = activeVehicle?.type === "carro" ? "Rota 99 Carro" : activeVehicle?.type === "bike" ? "Rota 99 Bike" : "Rota 99 Moto"
 
   return (
-    <TokenGate appCode="9P">
+    <TokenGate appCode="9P" onAuthorized={refreshSharedSettings}>
     <div className="driver-app-shell fixed inset-0 w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "calc(clamp(232px, 61vw, 245px) + env(safe-area-inset-bottom))" : "calc(84px + env(safe-area-inset-bottom))" } as React.CSSProperties}>
       {/* Audio element for ride notification - playsInline for iOS */}
       <audio 
@@ -629,7 +672,7 @@ export default function HomePage() {
           <div className="flex flex-col items-center pb-6 px-6 pt-12">
             {/* Profile Photo */}
             <div className="w-20 h-20 rounded-full bg-gray-200 overflow-hidden mb-3">
-              <Image
+              <img
                 src={profile.photo}
                 alt="Profile"
                 width={80}
@@ -861,7 +904,7 @@ export default function HomePage() {
           <div className="flex flex-col items-center px-6 py-8">
             {/* Photo */}
             <div className="w-24 h-24 rounded-full bg-gray-200 overflow-hidden mb-4">
-              <Image
+              <img
                 src={profile.photo}
                 alt="Profile"
                 width={96}
@@ -970,7 +1013,7 @@ export default function HomePage() {
             
             <SettingsItem 
               icon={<div className="w-10 h-10 rounded-full bg-gray-200 overflow-hidden">
-                <Image
+                <img
                   src={profile.photo}
                   alt="Profile"
                   width={40}
@@ -1278,7 +1321,7 @@ export default function HomePage() {
             {/* Photo */}
             <div className="relative mb-6">
               <div className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden">
-                <Image
+                <img
                   src={profile.photo}
                   alt="Profile"
                   width={128}
@@ -1430,7 +1473,7 @@ export default function HomePage() {
               
               {/* Inner circle with face */}
               <div className="absolute inset-4 rounded-full overflow-hidden border-4 border-[#93c5fd]">
-                <Image
+                <img
                   src={profile.photo}
                   alt="Face"
                   width={224}
