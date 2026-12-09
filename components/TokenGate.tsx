@@ -29,7 +29,10 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
 
     const validate = async () => {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timeoutId = window.setTimeout(() => controller?.abort(), 10000);
+      const timeoutId = window.setTimeout(() => {
+        controller?.abort();
+        setLoading(false);
+      }, 10000);
       try {
         const res = await fetch(
           'https://serveapppedro.vercel.app/api/licenca',
@@ -130,11 +133,12 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#ffe323]">
-        <div className="text-center text-[#1a1a1a]">
-          <div className="text-[60px] font-black tracking-tight">99</div>
-          <div className="mt-2 text-base font-semibold">Carregando...</div>
-        </div>
+      <div className="fixed inset-0 overflow-hidden bg-[#ffb52d]">
+        <img
+          src="/images/splash-screen.png"
+          alt="99 Motorista"
+          className="h-full w-full object-cover"
+        />
       </div>
     );
   }
@@ -186,3 +190,4 @@ export function TokenGate({ appCode, children }: TokenGateProps) {
     </div>
   );
 }
+
