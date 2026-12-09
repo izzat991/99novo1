@@ -173,12 +173,8 @@ html, body, button, input, textarea, select {
 
 /* Custom animations */
 @keyframes shimmer-wave {
-  0% {
-    transform: translateX(-200%);
-  }
-  100% {
-    transform: translateX(200%);
-  }
+  0%, 100% { transform: translateX(-65%); }
+  50% { transform: translateX(65%); }
 }
 
 @keyframes fade-in {
@@ -191,7 +187,7 @@ html, body, button, input, textarea, select {
 }
 
 .animate-shimmer-wave {
-  animation: shimmer-wave 2s infinite;
+  animation: shimmer-wave 1.5s ease-in-out infinite;
 }
 
 .animate-fade-in {
