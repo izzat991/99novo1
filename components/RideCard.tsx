@@ -1,6 +1,6 @@
 "use client"
 
-import { Check, Clock3, Flag, MapPin, Navigation2, Star, X } from "lucide-react"
+import { Check, Clock3, Flag, MapPin, Navigation2 } from "lucide-react"
 import type { RideRequest, RideStage } from "@/lib/ride-simulation"
 
 type RideCardProps = {
@@ -44,10 +44,7 @@ export function RideCard({ ride, stage, countdown, onAccept, onReject, onArrive,
           onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onAccept() }}
           className="relative mx-auto max-h-[68vh] max-w-[430px] overflow-y-auto rounded-2xl bg-[#1a1a1a] p-6 pt-7 text-white shadow-[0_-6px_28px_rgba(0,0,0,.22)] active:bg-[#222] [-webkit-overflow-scrolling:touch]"
         >
-          <button type="button" onClick={(event) => { event.stopPropagation(); onReject() }} aria-label="Recusar corrida" className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full bg-white/10 text-white">
-            <X size={20} />
-          </button>
-          <div className="pr-8 text-center">
+          <div className="text-center">
             <p className="text-5xl font-bold leading-none">{money(ride.price)}</p>
             <p className="mt-2 text-sm text-gray-400">{money(ride.pricePerKm)} por km</p>
           </div>
@@ -81,9 +78,6 @@ export function RideCard({ ride, stage, countdown, onAccept, onReject, onArrive,
   return (
     <div data-testid="ride-active" data-ride-stage={stage} className="absolute inset-x-0 bottom-0 z-20 px-3 pb-[max(8px,env(safe-area-inset-bottom))]">
       <div className="relative mx-auto max-w-[430px] rounded-[24px] bg-white p-4 text-[#171717] shadow-[0_-6px_28px_rgba(0,0,0,.18)]">
-        <button type="button" onClick={onReject} aria-label="Fechar corrida" className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full bg-[#171717] text-white">
-          <X size={20} />
-        </button>
         <div className="flex items-center gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#ffe323]">
             {completed ? <Check size={24} /> : <Navigation2 size={23} />}

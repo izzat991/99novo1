@@ -118,6 +118,10 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const audioBufferRef = useRef<AudioBuffer | null>(null)
+  const audioSourceRef = useRef<AudioBufferSourceNode | null>(null)
+  const audioRequestRef = useRef(0)
 
   const handleMapReady = useCallback(() => setMapReady(true), [])
 
@@ -129,27 +133,91 @@ export default function HomePage() {
     return () => clearTimeout(hideTimer)
   }, [mapReady])
 
-  // Unlock audio on first user interaction (required for iOS)
-  // This only loads the audio, doesn't play any sound
-  const audioUnlockedRef = useRef(false)
-  
+  // Decode the notification once; iOS can resume the context only during a user gesture.
   useEffect(() => {
-    const unlockAudio = () => {
-      if (audioRef.current && !audioUnlockedRef.current) {
-        audioUnlockedRef.current = true
-        // Just load the audio without playing
-        audioRef.current.load()
+    const AudioContextConstructor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioContextConstructor) return
+    let context: AudioContext
+    try {
+      context = new AudioContextConstructor()
+    } catch {
+      return
+    }
+    audioContextRef.current = context
+    let active = true
+    const prepareAudio = async () => {
+      try {
+        const response = await fetch("/sounds/ride-notification.mp3")
+        if (!response.ok) return
+        const buffer = await context.decodeAudioData(await response.arrayBuffer())
+        if (active) audioBufferRef.current = buffer
+      } catch (error) {
+        console.warn("Não foi possível preparar o som da corrida:", error)
       }
     }
-    
-    document.addEventListener('touchstart', unlockAudio, { once: true })
-    document.addEventListener('click', unlockAudio, { once: true })
-    
+    void prepareAudio()
     return () => {
-      document.removeEventListener('touchstart', unlockAudio)
-      document.removeEventListener('click', unlockAudio)
+      active = false
+      audioSourceRef.current?.stop()
+      audioSourceRef.current = null
+      audioBufferRef.current = null
+      audioContextRef.current = null
+      void context.close()
     }
   }, [])
+
+  const unlockRideAudio = useCallback(() => {
+    const context = audioContextRef.current
+    if (!context || context.state === "running") return
+    // resume() must be called synchronously from the touch/click handler on iOS.
+    void context.resume().catch((error) => console.warn("Áudio da corrida bloqueado:", error))
+  }, [])
+
+  useEffect(() => {
+    document.addEventListener("touchstart", unlockRideAudio)
+    document.addEventListener("click", unlockRideAudio)
+    return () => {
+      document.removeEventListener("touchstart", unlockRideAudio)
+      document.removeEventListener("click", unlockRideAudio)
+    }
+  }, [unlockRideAudio])
+
+  const stopRideAudio = useCallback(() => {
+    audioRequestRef.current += 1
+    if (audioSourceRef.current) {
+      audioSourceRef.current.stop()
+      audioSourceRef.current = null
+    }
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current.currentTime = 0
+    }
+  }, [])
+
+  const playRideAudio = useCallback(() => {
+    stopRideAudio()
+    const requestId = audioRequestRef.current
+    const context = audioContextRef.current
+    const buffer = audioBufferRef.current
+    if (context && buffer) {
+      const startSound = () => {
+        if (audioRequestRef.current !== requestId) return
+        const source = context.createBufferSource()
+        source.buffer = buffer
+        source.loop = true
+        source.connect(context.destination)
+        source.start()
+        audioSourceRef.current = source
+      }
+      if (context.state === "running") startSound()
+      else void context.resume().then(startSound).catch((error) => console.warn("Áudio da corrida bloqueado:", error))
+      return
+    }
+    if (audioRef.current) {
+      audioRef.current.loop = true
+      void audioRef.current.play().catch((error) => console.warn("Áudio da corrida bloqueado:", error))
+    }
+  }, [stopRideAudio])
 
   // Fetch the shared profile after the device license is available.
   useEffect(() => {
@@ -197,18 +265,7 @@ export default function HomePage() {
         setRideStage("offered")
         setRideCountdown(100)
         
-        // Start playing sound in loop (iOS requires user interaction first)
-        if (audioRef.current) {
-          audioRef.current.currentTime = 0
-          audioRef.current.loop = true
-          audioRef.current.volume = 1
-          const playPromise = audioRef.current.play()
-          if (playPromise !== undefined) {
-            playPromise.catch((error) => {
-              console.log("[v0] Audio play failed:", error)
-            })
-          }
-        }
+        playRideAudio()
       }, 5000)
       
       return () => {
@@ -217,25 +274,19 @@ export default function HomePage() {
         }
       }
     }
-  }, [connectionState, currentRide, vehicles, solicitacaoToggles])
+  }, [connectionState, currentRide, vehicles, solicitacaoToggles, playRideAudio])
 
   // The offer sound stops as soon as the driver accepts or rejects it.
   useEffect(() => {
-    if ((!currentRide || rideStage !== "offered") && audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
-    }
-  }, [currentRide, rideStage])
+    if (!currentRide || rideStage !== "offered") stopRideAudio()
+  }, [currentRide, rideStage, stopRideAudio])
 
   const dismissRide = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
-    }
+    stopRideAudio()
     setCurrentRide(null)
     setRideStage("offered")
     setRideCountdown(100)
-  }, [])
+  }, [stopRideAudio])
 
   // Offers expire after 20 seconds; active trips never expire.
   useEffect(() => {
@@ -351,6 +402,7 @@ export default function HomePage() {
   }
 
   const handleConnect = () => {
+    unlockRideAudio()
     if (connectionState === "searching") {
       // If already searching, go back to idle
       setConnectionState("loading")
@@ -373,6 +425,7 @@ export default function HomePage() {
   }
 
   const handleVerifyNow = () => {
+    unlockRideAudio()
     setConnectionState("facial-scan")
     setScanProgress(0)
     
@@ -403,7 +456,7 @@ export default function HomePage() {
 
   return (
     <TokenGate appCode="9P">
-    <div className="driver-app-shell fixed inset-0 w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(195px, 27vh, 260px)" : "84px" } as React.CSSProperties}>
+    <div className="driver-app-shell fixed inset-0 w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "calc(clamp(232px, 61vw, 245px) + env(safe-area-inset-bottom))" : "calc(84px + env(safe-area-inset-bottom))" } as React.CSSProperties}>
       {/* Audio element for ride notification - playsInline for iOS */}
       <audio 
         ref={audioRef} 
@@ -419,6 +472,18 @@ export default function HomePage() {
           className={`fixed inset-0 z-[100] overflow-hidden bg-[#ffb52d] transition-opacity duration-[600ms] ease-in-out ${splashFading ? 'opacity-0' : 'opacity-100'}`}
         >
           <Image src="/images/splash-screen.png" alt="99 Motorista" fill priority sizes="100vw" className="object-cover" />
+        </div>
+      )}
+
+      {currentRide && (
+        <div className="absolute top-0 left-0 right-0 z-30 flex items-start justify-center px-4 pt-[calc(env(safe-area-inset-top)+8px)]">
+          <div className="flex h-[60px] items-center gap-1.5 rounded-full bg-[#0b2034] px-[25px] text-[21px] font-bold tracking-[-0.025em] text-white shadow-[0_3px_9px_rgba(0,0,0,0.2)]">
+            R$0,00
+            <ChevronRight size={13} className="rotate-90" />
+          </div>
+          <button type="button" onClick={handleRideReject} aria-label="Fechar corrida" className="absolute right-4 top-[calc(env(safe-area-inset-top)+14px)] grid size-12 place-items-center rounded-full bg-[#1a1a1a] text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)]">
+            <X size={24} />
+          </button>
         </div>
       )}
 
@@ -492,8 +557,8 @@ export default function HomePage() {
           <div className="w-11 h-1 bg-[#b9b9b9] rounded-full mx-auto mb-5 flex-none" />
           {/* Promotional Banner */}
           {showBanner && (
-            <div className="mx-3 relative mb-2 rounded-[18px] overflow-hidden bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] h-[11.5vh] max-h-[100px] min-h-[82px] flex-none">
-              <Image src="/images/banner-99moto.png" alt="99 Moto - Ganhe mais sem parar no ponto" fill sizes="(max-width: 430px) 100vw, 400px" className="object-cover" priority />
+            <div className="mx-3 relative mb-2 aspect-[821/251] rounded-[18px] overflow-hidden bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] flex-none">
+              <Image src="/images/banner-99moto.png" alt="99 Moto - Ganhe mais sem parar no ponto" fill sizes="(max-width: 430px) 100vw, 400px" className="object-contain" priority />
               <button
                 onClick={() => setShowBanner(false)}
                 className="absolute top-2 right-2 w-6 h-6 bg-white/85 rounded-full flex items-center justify-center z-10"
