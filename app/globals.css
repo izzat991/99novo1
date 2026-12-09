@@ -24,9 +24,10 @@ button {
   height: -webkit-fill-available;
   height: 100svh;
   height: 100dvh;
-  max-height: 100vh;
-  max-height: 100svh;
-  max-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
+  min-height: 100dvh;
+  max-height: none;
 }
 
 html, body, button, input, textarea, select {

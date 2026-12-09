@@ -403,7 +403,7 @@ export default function HomePage() {
 
   return (
     <TokenGate appCode="9P">
-    <div className="driver-app-shell relative w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(195px, 27vh, 260px)" : "84px" } as React.CSSProperties}>
+    <div className="driver-app-shell fixed inset-0 w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(195px, 27vh, 260px)" : "84px" } as React.CSSProperties}>
       {/* Audio element for ride notification - playsInline for iOS */}
       <audio 
         ref={audioRef} 
