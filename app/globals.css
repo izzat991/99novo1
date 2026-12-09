@@ -8,6 +8,20 @@ html, body, #app-container {
   min-height: 100%;
 }
 
+html, body {
+  background: #fff;
+}
+
+#app-container {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
 body {
   margin: 0;
 }
@@ -156,7 +170,7 @@ html, body, button, input, textarea, select {
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background: #f5f0e8;
+    background: #fff;
   }
   
   body {
@@ -167,11 +181,8 @@ html, body, button, input, textarea, select {
   }
   
   #app-container {
-    position: fixed;
-    inset: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
 }
 

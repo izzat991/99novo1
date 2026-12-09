@@ -416,7 +416,7 @@ export default function HomePage() {
       {/* Splash Screen with fadeout */}
       {showSplash && (
         <div 
-          className={`absolute inset-0 z-[100] overflow-hidden bg-[#ffb52d] transition-opacity duration-[600ms] ease-in-out ${splashFading ? 'opacity-0' : 'opacity-100'}`}
+          className={`fixed inset-0 z-[100] overflow-hidden bg-[#ffb52d] transition-opacity duration-[600ms] ease-in-out ${splashFading ? 'opacity-0' : 'opacity-100'}`}
         >
           <Image src="/images/splash-screen.png" alt="99 Motorista" fill priority sizes="100vw" className="object-cover" />
         </div>
