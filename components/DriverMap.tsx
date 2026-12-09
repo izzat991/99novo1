@@ -349,3 +349,4 @@ const unproject = (x: number, y: number, zoom: number): Location => {
   const scale = tileSize * 2 ** zoom
   return { longitude: x / scale * 360 - 180, latitude: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / scale))) * 180 / Math.PI }
 }
+
