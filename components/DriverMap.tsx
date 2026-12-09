@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { GeoJSONSource, Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl"
+import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 
 type Location = { latitude: number; longitude: number }
@@ -128,17 +128,16 @@ function updateVisibleDemand(map: MapLibreMap) {
 
 function addDemandLayers(map: MapLibreMap) {
   map.addSource(demandSource, { type: "geojson", data: { type: "FeatureCollection", features: [] } })
-  const overlayLayer = map.getLayer("water") ? "water" : undefined
   map.addLayer({
     id: "simulated-demand-fill", type: "fill", source: demandSource, minzoom: demandZoom,
     filter: ["==", ["geometry-type"], "Polygon"],
     paint: { "fill-color": ["get", "color"], "fill-opacity": 0.42 },
-  }, overlayLayer)
+  })
   map.addLayer({
     id: "simulated-demand-outline", type: "line", source: demandSource, minzoom: demandZoom,
     filter: ["==", ["geometry-type"], "Polygon"],
     paint: { "line-color": "#e5a733", "line-opacity": 0.5, "line-width": 1 },
-  }, overlayLayer)
+  })
 
   const canvas = document.createElement("canvas")
   canvas.width = 88
@@ -168,46 +167,6 @@ function addDemandLayers(map: MapLibreMap) {
     filter: ["==", ["geometry-type"], "Point"],
     layout: { "icon-image": ["get", "multiplier"], "icon-allow-overlap": true, "icon-ignore-placement": true },
   })
-}
-
-const fillColors: Record<string, string> = {
-  park: "#ecf7f1",
-  water: "#e8f5fa",
-  landuse_residential: "#ffffff",
-  landcover_wood: "#eff8f2",
-  building: "#f3f3f2",
-}
-const lineColors: Record<string, string> = {
-  waterway: "#d7ecf5",
-  highway_minor: "#ffffff",
-  highway_major_casing: "#eceae4",
-  highway_major_inner: "#ffffff",
-  highway_major_subtle: "#ffffff",
-  highway_motorway_casing: "#e9e4d9",
-  highway_motorway_inner: "#fffdf7",
-  highway_motorway_subtle: "#fffdf9",
-  highway_motorway_bridge_casing: "#e9e4d9",
-  highway_motorway_bridge_inner: "#fffdf7",
-  tunnel_motorway_casing: "#e9e4d9",
-  tunnel_motorway_inner: "#fffdf7",
-}
-
-function styleDriverMap(_previous: StyleSpecification | undefined, style: StyleSpecification): StyleSpecification {
-  return {
-    ...style,
-    layers: style.layers.map((layer) => {
-      if (layer.type === "background") {
-        return { ...layer, paint: { ...layer.paint, "background-color": "#ffffff" } }
-      }
-      if (layer.type === "fill" && fillColors[layer.id]) {
-        return { ...layer, paint: { ...layer.paint, "fill-color": fillColors[layer.id] } }
-      }
-      if (layer.type === "line" && lineColors[layer.id]) {
-        return { ...layer, paint: { ...layer.paint, "line-color": lineColors[layer.id] } }
-      }
-      return layer
-    }),
-  }
 }
 
 export function DriverMap({ location, onReady }: DriverMapProps) {
@@ -260,7 +219,7 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
             reportReady()
           })
         })
-        map.setStyle(baseMapStyle, { transformStyle: styleDriverMap })
+        map.setStyle(baseMapStyle)
       } catch {
         if (!disposed) setUseRasterMap(true)
       }

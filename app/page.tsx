@@ -79,7 +79,7 @@ const FIXED_MAP_LOCATION = {
 
 function MapControl({ label, icon }: { label: string; icon: React.ReactNode }) {
   return (
-    <div aria-label={label} className="w-[42px] h-[42px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.12)] flex items-center justify-center text-[#252525]">
+    <div aria-label={label} className="w-11 h-11 rounded-full bg-white/95 shadow-[0_2px_7px_rgba(0,0,0,0.14)] flex items-center justify-center text-[#252525]">
       {icon}
     </div>
   )
@@ -506,7 +506,7 @@ export default function HomePage() {
 
   return (
     <TokenGate appCode="9P">
-    <div className="relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] mx-auto overflow-hidden bg-[#f5f0e8] flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(195px, 28dvh, 255px)" : "84px" } as React.CSSProperties}>
+    <div className="relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(250px, 31dvh, 286px)" : "84px" } as React.CSSProperties}>
       {/* Audio element for ride notification - playsInline for iOS */}
       <audio 
         ref={audioRef} 
@@ -531,26 +531,23 @@ export default function HomePage() {
           {/* Menu Button - Top Left */}
           <button 
             onClick={() => setMenuOpen(true)}
-            className="absolute left-4 top-2 w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.15)]"
+            className="absolute left-4 top-1 w-14 h-14 bg-white/95 rounded-[18px] flex items-center justify-center shadow-[0_2px_7px_rgba(0,0,0,0.14)]"
             aria-label="Abrir menu"
           >
             {/* Red dot indicator - Right side */}
             <div className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full" />
             {/* Menu Icon */}
-            <Menu className="w-[22px] h-[22px] text-[#202020]" strokeWidth={3} />
+            <Image src="/icons/app1/menu-hamburger.svg" alt="" width={24} height={24} />
           </button>
 
           {/* Balance - Centered */}
-          <button className="flex items-center gap-1.5 bg-[#06182b] text-white px-5 h-[52px] rounded-full text-[19px] font-bold shadow-md">
+          <button className="flex items-center gap-1.5 bg-[#0b2034] text-white px-[25px] h-[60px] rounded-full text-[21px] font-bold tracking-[-0.025em] shadow-[0_3px_9px_rgba(0,0,0,0.2)]">
             R$0,00
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
-          <div className="absolute right-4 top-0 w-10 h-10 rounded-full bg-white/85 shadow-sm flex items-center justify-center text-gray-500" aria-label="Usuários">
-            <UsersRound className="w-5 h-5" strokeWidth={2.8} />
-          </div>
-          <div className="absolute top-[72px] left-1/2 -translate-x-1/2 h-7 px-2 rounded-full bg-[#ffe323] shadow-md flex items-center gap-1 whitespace-nowrap text-[12px] font-semibold text-[#202020]">
+          <div className="absolute top-[78px] left-1/2 -translate-x-1/2 h-8 px-2.5 rounded-full bg-[#ffe323] shadow-[0_2px_6px_rgba(0,0,0,0.16)] flex items-center gap-1 whitespace-nowrap text-[13px] font-bold text-[#202020]">
             <span className="rounded-full bg-[#ff592d] text-white w-4 h-4 flex items-center justify-center"><Percent className="w-3 h-3" /></span>
             <span>0% de Taxa</span><span className="ml-2">Ativo</span><ChevronRight className="w-3.5 h-3.5 text-[#f57b00]" />
           </div>
@@ -575,18 +572,14 @@ export default function HomePage() {
       {!currentRide && (
         <div className="absolute inset-0 z-10 pointer-events-none">
           <div className="absolute right-5 flex flex-col gap-1.5 items-center" style={{ bottom: "calc(var(--bottom-panel-height) + 82px)" }}>
-            <MapControl label="Usuários" icon={<UsersRound className="w-5 h-5" strokeWidth={2.8} />} />
-            <MapControl label="Centralizar mapa" icon={<Crosshair className="w-[23px] h-[23px]" strokeWidth={2.5} />} />
-            <MapControl label="Alertas" icon={<TriangleAlert className="w-5 h-5 text-[#222] fill-[#ffdd28]" strokeWidth={2.5} />} />
-          </div>
-          <div className="absolute left-4 bg-white rounded-full shadow-sm px-3 py-1.5 flex items-center gap-1 text-[13px] font-bold text-[#252525]" style={{ bottom: "calc(var(--bottom-panel-height) + 140px)" }}>
-            <Zap className="w-4 h-4 fill-[#252525]" /> 1,1X-1,3X
+            <MapControl label="Abastecimento" icon={<Image src="/icons/app1/fuel-pump.svg" alt="" width={26} height={26} />} />
+            <MapControl label="Alertas" icon={<Image src="/icons/app1/warning.svg" alt="" width={26} height={26} />} />
           </div>
           <div className="absolute right-5" style={{ bottom: "calc(var(--bottom-panel-height) + 10px)" }}>
-            <MapControl label="Camadas do mapa" icon={<Layers2 className="w-6 h-6" strokeWidth={2.4} />} />
+            <MapControl label="Camadas do mapa" icon={<Image src="/icons/app1/layers.svg" alt="" width={26} height={26} />} />
           </div>
           <div className="absolute left-4 right-20 min-h-[52px] rounded-[19px] bg-white shadow-sm flex items-center px-3 gap-2 text-[#3189ed] text-[14px] leading-[17px]" style={{ bottom: "calc(var(--bottom-panel-height) + 10px)" }}>
-            <ShieldCheck className="w-7 h-7 flex-none fill-[#3189ed] text-white" strokeWidth={2} />
+            <Image src="/icons/app1/security-shield.svg" alt="" width={24} height={24} className="flex-none" />
             <span className="max-w-[230px]">Olá! A segurança da 99 está com você</span>
             <ChevronRight className="w-4 h-4 flex-none ml-auto" />
           </div>
@@ -678,7 +671,7 @@ export default function HomePage() {
 
       {/* Bottom Section - White background covering both banner and nav - Hide when ride is showing */}
       {!currentRide && (
-        <div className="absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-[28px] pt-2 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-2px_12px_rgba(0,0,0,0.04)] flex flex-col" style={{ height: "var(--bottom-panel-height)" }}>
+        <div className="absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-[28px] pt-2 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-2px_12px_rgba(0,0,0,0.04)] flex flex-col overflow-hidden" style={{ height: "var(--bottom-panel-height)" }}>
           <div className="w-11 h-1 bg-[#b9b9b9] rounded-full mx-auto mb-5 flex-none" />
           {/* Promotional Banner */}
           {showBanner && (
@@ -695,10 +688,10 @@ export default function HomePage() {
           )}
 
           {/* Bottom Navigation Bar */}
-          <div className="px-4 py-1 flex items-center justify-between gap-2 mt-auto">
+          <div className="px-4 py-1 min-h-[72px] flex-none flex items-center justify-between gap-2 mt-auto">
             {/* Settings Icon */}
             <button onClick={() => setPreferencesOpen(true)} className="w-11 h-12 flex-none flex items-center justify-center relative" aria-label="Preferências">
-              <SlidersHorizontal className="w-7 h-7 text-[#373737]" strokeWidth={2.6} />
+              <Image src="/icons/app1/settings-sliders.svg" alt="" width={26} height={26} />
               <span className="absolute top-1 right-0 w-2 h-2 bg-[#f63363] rounded-full" />
             </button>
 
@@ -725,7 +718,7 @@ export default function HomePage() {
             ) : (
               <button 
                 onClick={handleConnect}
-                className="w-[60%] max-w-[255px] h-[min(8dvh,68px)] flex-none bg-[#ffe323] hover:bg-[#f5d800] text-[#1a1a1a] font-bold text-[24px] rounded-[24px] transition-colors shadow-sm"
+                className="w-[60%] max-w-[255px] h-[min(8dvh,68px)] flex-none bg-[#ffe323] hover:bg-[#f5d800] text-[#111] font-bold text-[22px] leading-[1.1] rounded-[24px] transition-colors shadow-[0_2px_5px_rgba(0,0,0,0.1)]"
               >
                 Conectar
               </button>
@@ -733,7 +726,7 @@ export default function HomePage() {
 
             {/* Message Icon */}
             <button className="w-11 h-12 flex-none flex items-center justify-center" aria-label="Solicitações">
-              <ClipboardCheck className="w-7 h-7 text-[#373737]" strokeWidth={2.4} />
+              <Image src="/icons/app1/requests.svg" alt="" width={28} height={28} />
             </button>
           </div>
         </div>
