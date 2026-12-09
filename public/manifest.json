@@ -1,6 +1,8 @@
 {
   "name": "99 Motorista e Entregador",
   "short_name": "99 Motorista",
+  "id": "/",
+  "lang": "pt-BR",
   "description": "App para motoristas e entregadores 99",
   "start_url": "/",
   "display": "standalone",
@@ -9,15 +11,15 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/images/logo-99.webp",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/webp",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/images/logo-99.webp",
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/webp",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

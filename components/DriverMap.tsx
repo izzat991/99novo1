@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
+import type { RideRequest, RideStage } from "@/lib/ride-simulation"
 
 type Location = { latitude: number; longitude: number }
-type DriverMapProps = { location: Location; onReady: () => void }
+type DriverMapProps = { location: Location; onReady: () => void; ride?: RideRequest | null; rideStage?: RideStage }
 
 const tileSize = 256
 const baseMapStyle = "https://tiles.openfreemap.org/styles/positron"
@@ -168,10 +169,49 @@ function addDemandLayers(map: MapLibreMap) {
   })
 }
 
-export function DriverMap({ location, onReady }: DriverMapProps) {
+function addRideLayers(map: MapLibreMap) {
+  for (const [id, color, width] of [
+    ["approach", "#2789ff", 6],
+    ["trip", "#ffe323", 6],
+  ] as const) {
+    map.addSource(`ride-${id}`, { type: "geojson", data: { type: "FeatureCollection", features: [] } })
+    map.addLayer({
+      id: `ride-${id}-casing`, type: "line", source: `ride-${id}`,
+      paint: { "line-color": "#ffffff", "line-width": width + 4, "line-opacity": 0.95 },
+      layout: { "line-cap": "round", "line-join": "round" },
+    })
+    map.addLayer({
+      id: `ride-${id}-line`, type: "line", source: `ride-${id}`,
+      paint: { "line-color": color, "line-width": width },
+      layout: { "line-cap": "round", "line-join": "round" },
+    })
+  }
+}
+
+function updateRideLine(map: MapLibreMap, id: "approach" | "trip", coordinates: number[][]) {
+  map.getSource<GeoJSONSource>(`ride-${id}`)?.setData({
+    type: "FeatureCollection",
+    features: coordinates.length < 2 ? [] : [{
+      type: "Feature", properties: {},
+      geometry: { type: "LineString", coordinates },
+    }],
+  })
+}
+
+function ridePin(label: string, background: string) {
+  const element = document.createElement("div")
+  element.textContent = label
+  element.style.cssText = `display:grid;place-items:center;width:30px;height:30px;border:3px solid white;border-radius:50%;background:${background};color:white;font:bold 13px Arial,sans-serif;box-shadow:0 2px 8px #0005;pointer-events:none`
+  return element
+}
+
+export function DriverMap({ location, onReady, ride, rideStage = "offered" }: DriverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const maplibreRef = useRef<typeof import("maplibre-gl") | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRef = useRef<Marker | null>(null)
+  const rideMarkersRef = useRef<Marker[]>([])
+  const [styleReady, setStyleReady] = useState(false)
   const reportReady = onReady
 
   useEffect(() => {
@@ -185,6 +225,7 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
         maplibre.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString())
         const { Map, Marker, AttributionControl } = maplibre
         if (disposed) return
+        maplibreRef.current = maplibre
 
         const map = new Map({
           container,
@@ -211,8 +252,10 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
 
         map.once("style.load", () => {
           addDemandLayers(map)
+          addRideLayers(map)
           updateVisibleDemand(map)
           map.on("moveend", () => updateVisibleDemand(map))
+          setStyleReady(true)
           let readyReported = false
           const reportLoadedTiles = () => {
             if (disposed || readyReported || !map.isStyleLoaded() || !map.areTilesLoaded()) return
@@ -234,11 +277,53 @@ export function DriverMap({ location, onReady }: DriverMapProps) {
     return () => {
       disposed = true
       markerRef.current?.remove()
+      rideMarkersRef.current.forEach((marker) => marker.remove())
+      rideMarkersRef.current = []
       mapRef.current?.remove()
       markerRef.current = null
       mapRef.current = null
+      maplibreRef.current = null
     }
   }, [location.latitude, location.longitude, reportReady])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const maplibre = maplibreRef.current
+    if (!map || !maplibre || !styleReady) return
+    rideMarkersRef.current.forEach((marker) => marker.remove())
+    rideMarkersRef.current = []
+
+    const showingRide = ride && rideStage !== "completed"
+    const approach = showingRide && rideStage !== "inTrip" ? ride.approach.coordinates : []
+    const trip = showingRide && (rideStage === "offered" || rideStage === "inTrip") ? ride.trip.coordinates : []
+    updateRideLine(map, "approach", approach || [])
+    updateRideLine(map, "trip", trip || [])
+
+    if (showingRide) {
+      const pickup = ride.pickup.coordinate as [number, number]
+      const dropoff = ride.dropoff.coordinate as [number, number]
+      rideMarkersRef.current.push(new maplibre.Marker({ element: ridePin("E", "#16a34a"), anchor: "center" }).setLngLat(pickup).addTo(map))
+      if (rideStage === "offered" || rideStage === "inTrip") {
+        rideMarkersRef.current.push(new maplibre.Marker({ element: ridePin("D", "#171717"), anchor: "center" }).setLngLat(dropoff).addTo(map))
+      }
+      const bounds = new maplibre.LngLatBounds()
+      const visible = rideStage === "inTrip" ? trip : rideStage === "offered" ? [...approach, ...trip] : approach
+      for (const point of visible) bounds.extend(point as [number, number])
+      if (!bounds.isEmpty()) {
+        map.fitBounds(bounds, {
+          padding: { top: 120, right: 42, bottom: rideStage === "offered" ? 365 : 255, left: 42 },
+          maxZoom: 15.5, duration: 550,
+        })
+      }
+    } else {
+      map.easeTo({ center: [location.longitude, location.latitude], zoom: 15, duration: 500 })
+    }
+
+    return () => {
+      rideMarkersRef.current.forEach((marker) => marker.remove())
+      rideMarkersRef.current = []
+    }
+  }, [ride, rideStage, styleReady, location.latitude, location.longitude])
 
   return (
     <div data-map-style="openfreemap-positron" className="absolute inset-0 isolate overflow-hidden bg-white">

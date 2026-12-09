@@ -5,6 +5,9 @@ import { X, ChevronLeft, ChevronRight, Star, Check, Camera, Loader2, Settings, P
 import Image from "next/image"
 import { TokenGate } from "@/components/TokenGate"
 import { DriverMap } from "@/components/DriverMap"
+import { RideCard } from "@/components/RideCard"
+import { createRideRequest, type RideRequest, type RideStage } from "@/lib/ride-simulation"
+import { getOrCreateDeviceId } from "@/lib/deviceId"
 
 interface Vehicle {
   id: string
@@ -20,61 +23,13 @@ interface UserProfile {
   phoneNumber: string
 }
 
-interface RideRequest {
-  id: string
-  price: number
-  pricePerKm: number
-  included: number
-  bonus: number
-  rating: number
-  totalRides: number
-  profile: string
-  pickupTime: number
-  pickupDistance: number
-  pickupAddress: string
-  dropoffTime: number
-  dropoffDistance: number
-  dropoffAddress: string
-}
-
 type ConnectionState = "idle" | "loading" | "facial-intro" | "facial-scan" | "searching"
 
-// Random street names for generating fake addresses - Fortaleza, CE
-const streetNames = [
-  "Av. Beira Mar",
-  "R. Monsenhor Tabosa",
-  "Av. Domingos Olímpio",
-  "R. Padre Valdevino",
-  "Av. Santos Dumont",
-  "R. Barão de Aracati",
-  "Av. Abolição",
-  "R. Desembargador Moreira",
-  "Av. Pontes Vieira",
-  "R. Floriano Peixoto",
-  "Av. Bezerra de Menezes",
-  "R. Pedro Borges"
-]
-
-const neighborhoods = [
-  "Aldeota",
-  "Meireles",
-  "Centro",
-  "Praia de Iracema",
-  "Varjota",
-  "Fátima",
-  "Dionísio Torres",
-  "Papicu",
-  "Mucuripe",
-  "Benfica",
-  "Montese",
-  "Parquelândia"
-]
-
-// Fixed pickup location: R. Gen. Clarindo de Queiroz, 47 - Centro, Fortaleza - CE
+// Fixed driver location: Fortaleza - CE
 const FIXED_MAP_LOCATION = {
-  latitude: -3.7346418,
-  longitude: -38.5248878,
-  address: "R. Gen. Clarindo de Queiroz, 47 - Centro, Fortaleza - CE, 60035-130",
+  latitude: -3.7918,
+  longitude: -38.560536,
+  address: "Localização atual, Fortaleza - CE",
 }
 
 function MapControl({ label, icon }: { label: string; icon: React.ReactNode }) {
@@ -106,42 +61,6 @@ function SettingsItem({ icon, label, value, badge }: {
       <ChevronRight className="w-5 h-5 text-gray-400" />
     </button>
   )
-}
-
-function generateRandomRide(vehicleType: "moto" | "carro" | "bike", maxPriceLimit?: number): RideRequest {
-  let minPrice: number
-  let maxPrice: number
-  
-  if (vehicleType === "bike") {
-    minPrice = 4
-    maxPrice = maxPriceLimit || 8
-  } else if (vehicleType === "carro") {
-    minPrice = 13
-    maxPrice = maxPriceLimit || 45
-  } else {
-    minPrice = 5
-    maxPrice = maxPriceLimit || 20
-  }
-  
-  const price = Math.floor(Math.random() * (maxPrice - minPrice + 1)) + minPrice
-  const pricePerKm = (Math.random() * 1.5 + 1).toFixed(2)
-  
-  return {
-    id: Date.now().toString(),
-    price: price,
-    pricePerKm: parseFloat(pricePerKm),
-    included: Math.random() > 0.5 ? parseFloat((Math.random() * 0.5).toFixed(2)) : 0,
-    bonus: parseFloat((Math.random() * 5).toFixed(2)),
-    rating: parseFloat((4.5 + Math.random() * 0.5).toFixed(2)),
-    totalRides: Math.floor(Math.random() * 200) + 10,
-    profile: "Perfil Essencial",
-    pickupTime: Math.floor(Math.random() * 10) + 3,
-    pickupDistance: parseFloat((Math.random() * 3 + 0.5).toFixed(1)),
-    pickupAddress: `${streetNames[Math.floor(Math.random() * streetNames.length)]} ${Math.floor(Math.random() * 500) + 100}, ${neighborhoods[Math.floor(Math.random() * neighborhoods.length)]}`,
-    dropoffTime: Math.floor(Math.random() * 15) + 5,
-    dropoffDistance: parseFloat((Math.random() * 5 + 1).toFixed(1)),
-    dropoffAddress: `${streetNames[Math.floor(Math.random() * streetNames.length)]} ${Math.floor(Math.random() * 3000) + 100}, ${neighborhoods[Math.floor(Math.random() * neighborhoods.length)]}`
-  }
 }
 
 export default function HomePage() {
@@ -193,13 +112,11 @@ export default function HomePage() {
   const [editPhone, setEditPhone] = useState("")
   const [connectionState, setConnectionState] = useState<ConnectionState>("idle")
   const [currentRide, setCurrentRide] = useState<RideRequest | null>(null)
-  const [rideVisible, setRideVisible] = useState(false)
-  const [rideDismissing, setRideDismissing] = useState(false)
+  const [rideStage, setRideStage] = useState<RideStage>("offered")
   const [scanProgress, setScanProgress] = useState(0)
   const [rideCountdown, setRideCountdown] = useState(100)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const countdownRef = useRef<NodeJS.Timeout | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
   const handleMapReady = useCallback(() => setMapReady(true), [])
@@ -234,30 +151,39 @@ export default function HomePage() {
     }
   }, [])
 
-  // Load from localStorage
+  // Fetch the shared profile after the device license is available.
   useEffect(() => {
-    const savedVehicles = localStorage.getItem("vehicles")
-    const savedProfile = localStorage.getItem("profile")
-    
-    if (savedVehicles) {
-      setVehicles(JSON.parse(savedVehicles))
-    } else {
-      // Default vehicle
-      const defaultVehicle: Vehicle = {
-        id: "1",
-        type: "moto",
-        placa: "RJO6E35",
-        nome: "HONDA/CB 250 TWISTER",
-        cor: "AZUL"
-      }
-      setVehicles([defaultVehicle])
-      localStorage.setItem("vehicles", JSON.stringify([defaultVehicle]))
+    let active = true
+    const refresh = async () => {
+      const token = localStorage.getItem("access_token_9P")
+      if (!token) return
+      try {
+        const response = await fetch("/api/driver-settings", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, deviceId: getOrCreateDeviceId() }), cache: "no-store",
+        })
+        if (!response.ok) return
+        const data = await response.json()
+        if (active) { setProfile(data.profile); setVehicles(data.vehicles) }
+      } catch { /* Keep last verified settings while offline. */ }
     }
-    
-    if (savedProfile) {
-      setProfile(JSON.parse(savedProfile))
-    }
+    void refresh()
+    const timer = window.setInterval(refresh, 15000)
+    window.addEventListener("focus", refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh) }
   }, [])
+
+  const saveSharedSettings = async (nextProfile: UserProfile, nextVehicles: Vehicle[]) => {
+    const response = await fetch("/api/admin/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile: nextProfile, vehicles: nextVehicles }),
+    })
+    if (response.status === 401) { window.location.href = "/admin98319"; return false }
+    if (!response.ok) { window.alert("Não foi possível salvar os dados."); return false }
+    const saved = await response.json()
+    setProfile(saved.profile); setVehicles(saved.vehicles)
+    return true
+  }
 
   // Handle search timer for generating rides
   useEffect(() => {
@@ -266,11 +192,10 @@ export default function HomePage() {
         const vehicleType = vehicles[0]?.type || "moto"
         // Se for bike com entregaFood ativa, limitar preço a R$ 8,00
         const maxPriceLimit = vehicleType === "bike" && solicitacaoToggles.entregaFood ? 8 : undefined
-        const ride = generateRandomRide(vehicleType, maxPriceLimit)
+        const ride = createRideRequest(vehicleType, maxPriceLimit)
         setCurrentRide(ride)
+        setRideStage("offered")
         setRideCountdown(100)
-        // Trigger slide-in animation
-        setTimeout(() => setRideVisible(true), 50)
         
         // Start playing sound in loop (iOS requires user interaction first)
         if (audioRef.current) {
@@ -284,7 +209,7 @@ export default function HomePage() {
             })
           }
         }
-      }, 8000)
+      }, 5000)
       
       return () => {
         if (searchTimerRef.current) {
@@ -294,65 +219,38 @@ export default function HomePage() {
     }
   }, [connectionState, currentRide, vehicles, solicitacaoToggles])
 
-  // Stop sound when ride is dismissed
+  // The offer sound stops as soon as the driver accepts or rejects it.
   useEffect(() => {
-    if (!currentRide && audioRef.current) {
+    if ((!currentRide || rideStage !== "offered") && audioRef.current) {
       audioRef.current.pause()
       audioRef.current.currentTime = 0
     }
-  }, [currentRide])
+  }, [currentRide, rideStage])
 
-  // Dismiss ride with fade out - defined with no dependencies so it's stable
   const dismissRide = useCallback(() => {
-    setRideDismissing(true)
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current.currentTime = 0
     }
-    setTimeout(() => {
-      setCurrentRide(null)
-      setRideVisible(false)
-      setRideDismissing(false)
-    }, 300)
+    setCurrentRide(null)
+    setRideStage("offered")
+    setRideCountdown(100)
   }, [])
 
-  // Countdown timer for ride card - 10 seconds to expire
+  // Offers expire after 20 seconds; active trips never expire.
   useEffect(() => {
-    if (currentRide && rideVisible && !rideDismissing) {
+    if (currentRide && rideStage === "offered") {
       const startTime = Date.now()
-      const duration = 10000 // 10 seconds
-      
-      const animateCountdown = () => {
+      const duration = 20000
+      const timer = window.setInterval(() => {
         const elapsed = Date.now() - startTime
         const remaining = Math.max(0, 100 - (elapsed / duration) * 100)
         setRideCountdown(remaining)
-        
-        if (remaining > 0) {
-          countdownRef.current = setTimeout(animateCountdown, 50)
-        } else {
-          // Countdown finished, dismiss the ride
-          setRideDismissing(true)
-          if (audioRef.current) {
-            audioRef.current.pause()
-            audioRef.current.currentTime = 0
-          }
-          setTimeout(() => {
-            setCurrentRide(null)
-            setRideVisible(false)
-            setRideDismissing(false)
-          }, 300)
-        }
-      }
-      
-      countdownRef.current = setTimeout(animateCountdown, 50)
-      
-      return () => {
-        if (countdownRef.current) {
-          clearTimeout(countdownRef.current)
-        }
-      }
+        if (remaining === 0) dismissRide()
+      }, 100)
+      return () => window.clearInterval(timer)
     }
-  }, [currentRide, rideVisible, rideDismissing])
+  }, [currentRide, rideStage, dismissRide])
 
   const handleVehicleClick = () => {
     setVehicleLoading(true)
@@ -374,14 +272,12 @@ export default function HomePage() {
     }, 800)
   }
 
-  const removeVehicle = (id: string) => {
+  const removeVehicle = async (id: string) => {
     const updated = vehicles.filter(v => v.id !== id)
-    setVehicles(updated)
-    localStorage.setItem("vehicles", JSON.stringify(updated))
-    setSelectedVehicleId(null)
+    if (await saveSharedSettings(profile, updated)) setSelectedVehicleId(null)
   }
 
-  const addVehicle = () => {
+  const addVehicle = async () => {
     if (!newVehicle.placa || !newVehicle.nome || !newVehicle.cor) return
     
     const vehicle: Vehicle = {
@@ -393,10 +289,10 @@ export default function HomePage() {
     }
     
     const updated = [...vehicles, vehicle]
-    setVehicles(updated)
-    localStorage.setItem("vehicles", JSON.stringify(updated))
-    setNewVehicle({ type: "moto" as "moto" | "carro" | "bike", placa: "", nome: "", cor: "" })
-    setAddVehicleOpen(false)
+    if (await saveSharedSettings(profile, updated)) {
+      setNewVehicle({ type: "moto" as "moto" | "carro" | "bike", placa: "", nome: "", cor: "" })
+      setAddVehicleOpen(false)
+    }
   }
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -405,18 +301,15 @@ export default function HomePage() {
       const reader = new FileReader()
       reader.onloadend = () => {
         const newProfile = { ...profile, photo: reader.result as string }
-        setProfile(newProfile)
-        localStorage.setItem("profile", JSON.stringify(newProfile))
+        void saveSharedSettings(newProfile, vehicles)
       }
       reader.readAsDataURL(file)
     }
   }
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     const newProfile = { ...profile, name: editName, phoneNumber: editPhone }
-    setProfile(newProfile)
-    localStorage.setItem("profile", JSON.stringify(newProfile))
-    setProfileOpen(false)
+    if (await saveSharedSettings(newProfile, vehicles)) setProfileOpen(false)
   }
 
   const startStatusTest = () => {
@@ -463,8 +356,7 @@ export default function HomePage() {
       setConnectionState("loading")
       setTimeout(() => {
         setConnectionState("idle")
-        setCurrentRide(null)
-        setRideVisible(false)
+        dismissRide()
       }, 1500)
       return
     }
@@ -473,6 +365,11 @@ export default function HomePage() {
     setTimeout(() => {
       setConnectionState("facial-intro")
     }, 2000)
+  }
+
+  const handleRideReject = () => {
+    if (rideStage !== "offered" && !window.confirm("Cancelar esta corrida?")) return
+    dismissRide()
   }
 
   const handleVerifyNow = () => {
@@ -506,7 +403,7 @@ export default function HomePage() {
 
   return (
     <TokenGate appCode="9P">
-    <div className="relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(250px, 31dvh, 286px)" : "84px" } as React.CSSProperties}>
+    <div className="driver-app-shell relative w-full max-w-[430px] mx-auto overflow-hidden bg-white flex-none flex flex-col" style={{ "--bottom-panel-height": showBanner ? "clamp(195px, 27vh, 260px)" : "84px" } as React.CSSProperties}>
       {/* Audio element for ride notification - playsInline for iOS */}
       <audio 
         ref={audioRef} 
@@ -527,11 +424,11 @@ export default function HomePage() {
 
       {/* Header - Hide when ride is showing */}
       {!currentRide && (
-        <div className="absolute top-0 left-0 right-0 z-20 flex items-start justify-center px-4 pt-2">
+        <div className="absolute top-0 left-0 right-0 z-20 flex items-start justify-center px-4 pt-[calc(env(safe-area-inset-top)+8px)]">
           {/* Menu Button - Top Left */}
           <button 
             onClick={() => setMenuOpen(true)}
-            className="absolute left-4 top-1 w-14 h-14 bg-white/95 rounded-[18px] flex items-center justify-center shadow-[0_2px_7px_rgba(0,0,0,0.14)]"
+            className="absolute left-4 top-[calc(env(safe-area-inset-top)+4px)] w-14 h-14 bg-white/95 rounded-[18px] flex items-center justify-center shadow-[0_2px_7px_rgba(0,0,0,0.14)]"
             aria-label="Abrir menu"
           >
             {/* Red dot indicator - Right side */}
@@ -547,26 +444,16 @@ export default function HomePage() {
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
-          <div className="absolute top-[78px] left-1/2 -translate-x-1/2 h-8 px-2.5 rounded-full bg-[#ffe323] shadow-[0_2px_6px_rgba(0,0,0,0.16)] flex items-center gap-1 whitespace-nowrap text-[13px] font-bold text-[#202020]">
+          <div className="absolute top-[calc(env(safe-area-inset-top)+78px)] left-1/2 -translate-x-1/2 h-8 px-2.5 rounded-full bg-[#ffe323] shadow-[0_2px_6px_rgba(0,0,0,0.16)] flex items-center gap-1 whitespace-nowrap text-[13px] font-bold text-[#202020]">
             <span className="rounded-full bg-[#ff592d] text-white w-4 h-4 flex items-center justify-center"><Percent className="w-3 h-3" /></span>
             <span>0% de Taxa</span><span className="ml-2">Ativo</span><ChevronRight className="w-3.5 h-3.5 text-[#f57b00]" />
           </div>
         </div>
       )}
 
-      {/* Close button when ride is showing */}
-      {currentRide && (
-        <button 
-          onClick={dismissRide}
-          className={`absolute right-4 top-4 z-30 w-10 h-10 bg-[#1a1a1a] rounded-full flex items-center justify-center transition-opacity duration-300 ${rideDismissing ? 'opacity-0' : 'opacity-100'}`}
-        >
-          <X className="w-5 h-5 text-white" />
-        </button>
-      )}
-
       {/* The marker belongs to the address inside the map. */}
       <div className="absolute inset-0">
-        <DriverMap location={FIXED_MAP_LOCATION} onReady={handleMapReady} />
+        <DriverMap location={FIXED_MAP_LOCATION} onReady={handleMapReady} ride={currentRide} rideStage={rideStage} />
       </div>
 
       {!currentRide && (
@@ -586,96 +473,26 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Ride Request Card */}
       {currentRide && (
-        <div 
-          className={`absolute bottom-0 left-0 right-0 z-20 px-4 transition-all duration-200 ease-out ${
-            rideVisible && !rideDismissing ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0'
-          } ${rideDismissing ? 'opacity-0' : ''}`}
-        >
-          {/* Ride Details Card */}
-          <div className="bg-[#1a1a1a] rounded-2xl p-6">
-            {/* Price */}
-            <div className="text-center mb-3">
-              <div className="text-5xl font-bold text-white">
-                R${currentRide.price.toFixed(2).replace(".", ",")}
-              </div>
-              <div className="text-gray-400 text-sm mt-2">
-                R${currentRide.pricePerKm.toFixed(2).replace(".", ",")} por km
-              </div>
-            </div>
-            
-            {/* Badge - included */}
-            <div className="flex justify-center gap-3 mb-4">
-              <span className="bg-[#854d0e] text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5">
-                <span className="text-[#fbbf24]">●</span>
-                R${(currentRide.price * 0.3).toFixed(2).replace(".", ",")} incluídos
-              </span>
-            </div>
-            
-            {/* Orange countdown bar */}
-            <div className="w-full h-1 bg-gray-700 rounded-full mb-4 overflow-hidden">
-              <div 
-                className="h-full bg-[#f97316] rounded-full transition-all duration-100 ease-linear"
-                style={{ width: `${rideCountdown}%` }}
-              />
-            </div>
-            
-            {/* Rating, rides and verification */}
-            <div className="flex items-center justify-center gap-2 mb-5 text-white text-sm">
-              <span className="flex items-center gap-1">
-                <span className="text-[#22c55e]">●</span>
-                {currentRide.rating}
-              </span>
-              <span className="text-gray-500">·</span>
-              <span>{currentRide.totalRides} corridas</span>
-              <span className="text-gray-500">·</span>
-              <span className="flex items-center gap-1.5">
-                <span className="bg-[#3b82f6] text-white text-[10px] px-2 py-0.5 rounded flex items-center gap-1">
-                  <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                  Cartão Verif.
-                </span>
-              </span>
-            </div>
-            
-            {/* Pickup Location */}
-            <div className="flex items-start gap-3 mb-4">
-              <div className="w-3 h-3 bg-[#22c55e] rounded-full mt-1.5 flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="text-white font-semibold text-base">
-                  {currentRide.pickupTime}Min ({currentRide.pickupDistance}km)
-                </div>
-                <div className="text-gray-400 text-sm leading-relaxed mt-1">
-                  {currentRide.pickupAddress}
-                </div>
-              </div>
-            </div>
-            
-            {/* Dropoff Location */}
-            <div className="flex items-start gap-3">
-              <div className="w-3 h-3 bg-[#ef4444] rounded-full mt-1.5 flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="text-white font-semibold text-base">
-                  {currentRide.dropoffTime}Min ({currentRide.dropoffDistance}km)
-                </div>
-                <div className="text-gray-400 text-sm leading-relaxed mt-1">
-                  {currentRide.dropoffAddress}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <RideCard
+          ride={currentRide}
+          stage={rideStage}
+          countdown={rideCountdown}
+          onAccept={() => setRideStage("toPickup")}
+          onReject={handleRideReject}
+          onArrive={() => setRideStage("atPickup")}
+          onStart={() => setRideStage("inTrip")}
+          onFinish={() => setRideStage("completed")}
+          onNext={dismissRide}
+        />
       )}
-
       {/* Bottom Section - White background covering both banner and nav - Hide when ride is showing */}
       {!currentRide && (
         <div className="absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-[28px] pt-2 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-2px_12px_rgba(0,0,0,0.04)] flex flex-col overflow-hidden" style={{ height: "var(--bottom-panel-height)" }}>
           <div className="w-11 h-1 bg-[#b9b9b9] rounded-full mx-auto mb-5 flex-none" />
           {/* Promotional Banner */}
           {showBanner && (
-            <div className="mx-3 relative mb-4 rounded-[18px] overflow-hidden bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] h-[13dvh] max-h-[118px] min-h-[90px] flex-none">
+            <div className="mx-3 relative mb-2 rounded-[18px] overflow-hidden bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] h-[11.5vh] max-h-[100px] min-h-[82px] flex-none">
               <Image src="/images/banner-99moto.png" alt="99 Moto - Ganhe mais sem parar no ponto" fill sizes="(max-width: 430px) 100vw, 400px" className="object-cover" priority />
               <button
                 onClick={() => setShowBanner(false)}
@@ -688,7 +505,7 @@ export default function HomePage() {
           )}
 
           {/* Bottom Navigation Bar */}
-          <div className="px-4 py-1 min-h-[72px] flex-none flex items-center justify-between gap-2 mt-auto">
+          <div className="px-4 py-1 min-h-[72px] flex-none flex items-center justify-between gap-2 mt-0">
             {/* Settings Icon */}
             <button onClick={() => setPreferencesOpen(true)} className="w-11 h-12 flex-none flex items-center justify-center relative" aria-label="Preferências">
               <Image src="/icons/app1/settings-sliders.svg" alt="" width={26} height={26} />
@@ -708,7 +525,7 @@ export default function HomePage() {
             ) : connectionState === "searching" ? (
               <button 
                 onClick={handleConnect}
-                className="w-[60%] max-w-[255px] h-[min(8dvh,68px)] flex-none relative overflow-hidden bg-transparent text-[#1a1a1a] font-bold text-xl rounded-[24px]"
+                className="w-[60%] max-w-[255px] h-[min(8vh,68px)] flex-none relative overflow-hidden bg-transparent text-[#1a1a1a] font-bold text-xl rounded-[24px]"
               >
                 <div className="absolute inset-0 overflow-hidden rounded-full">
                   <div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#ffe323]/70 to-transparent animate-shimmer-wave" />
@@ -718,7 +535,7 @@ export default function HomePage() {
             ) : (
               <button 
                 onClick={handleConnect}
-                className="w-[60%] max-w-[255px] h-[min(8dvh,68px)] flex-none bg-[#ffe323] hover:bg-[#f5d800] text-[#111] font-bold text-[22px] leading-[1.1] rounded-[24px] transition-colors shadow-[0_2px_5px_rgba(0,0,0,0.1)]"
+                className="w-[60%] max-w-[255px] h-[min(8vh,68px)] flex-none bg-[#ffe323] hover:bg-[#f5d800] text-[#111] font-bold text-[22px] leading-[1.1] rounded-[24px] transition-colors shadow-[0_2px_5px_rgba(0,0,0,0.1)]"
               >
                 Conectar
               </button>
