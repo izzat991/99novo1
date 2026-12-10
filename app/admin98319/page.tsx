@@ -12,11 +12,21 @@ export default function AdminPage() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [message, setMessage] = useState("")
   const [busy, setBusy] = useState(false)
+  const [loadingSettings, setLoadingSettings] = useState(false)
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/admin/settings", { cache: "no-store" })
-    if (response.ok) { setSettings(await response.json()); setAuthenticated(true) }
-    else setAuthenticated(false)
+    setLoadingSettings(true)
+    try {
+      const response = await fetch("/api/admin/settings", { cache: "no-store" })
+      if (response.status === 401) { setAuthenticated(false); setSettings(null); return }
+      setAuthenticated(true)
+      if (response.ok) { setSettings(await response.json()); setMessage("") }
+      else { setSettings(null); setMessage("Senha aceita, mas o banco de dados está indisponível. Tente novamente quando ele estiver ativo.") }
+    } catch {
+      setMessage("Não foi possível conectar ao servidor. Verifique a conexão e tente novamente.")
+    } finally {
+      setLoadingSettings(false)
+    }
   }, [])
 
   useEffect(() => { void load() }, [load])
@@ -82,7 +92,11 @@ export default function AdminPage() {
         <button type="button" onClick={() => setSettings({ ...settings, vehicles: [...settings.vehicles, { id: crypto.randomUUID(), type: "moto", placa: "", nome: "", cor: "" }] })} className="text-sm font-semibold">+ Adicionar veículo</button>
         <button type="button" onClick={save} disabled={busy} className="w-full rounded-xl bg-[#ffe323] py-3 font-bold disabled:opacity-50">{busy ? "Salvando..." : "Salvar alterações"}</button>
         <button type="button" onClick={async () => { await fetch("/api/admin/session", { method: "DELETE" }); setAuthenticated(false); setSettings(null) }} className="w-full py-2 text-sm text-gray-600">Sair</button>
-      </div> : <p className="mt-5">Carregando...</p>}
+      </div> : <div className="mt-5 space-y-3">
+        <p>{loadingSettings ? "Carregando dados..." : "Os dados do perfil não estão disponíveis agora."}</p>
+        <button type="button" onClick={() => void load()} disabled={loadingSettings} className="w-full rounded-xl bg-[#ffe323] py-3 font-bold disabled:opacity-50">Tentar novamente</button>
+        <button type="button" onClick={async () => { await fetch("/api/admin/session", { method: "DELETE" }); setAuthenticated(false); setSettings(null); setMessage("") }} className="w-full py-2 text-sm text-gray-600">Sair</button>
+      </div>}
       {message && <p role="status" className="mt-4 text-sm">{message}</p>}
     </div>
   </main>
